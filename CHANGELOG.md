@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.2.0 - 2026-11-13
+
+### Added
+
+- `privilege` events when spatie/laravel-permission gives or takes a role or permission: action, role or permission name, the user changed, who did it, ip. The package turns `permission.events_enabled` on.
+- `mass_action` events when one request or job creates, updates or deletes at least `watch.mass_threshold` (100) records of one model through Eloquent.
+- Config `watch.enabled`, `watch.mass_threshold`, `watch.ignore_models`; env `CARABDHEER_WATCH`, `CARABDHEER_MASS_THRESHOLD`.
+
 ## v1.1.0 - 2026-11-13
 
 ### Added

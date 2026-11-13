@@ -64,6 +64,13 @@ A middleware at the front of the global stack reads the query, the body (first 2
 
 Skip paths with `security.ignore_paths`, for example `['webhooks/*']`.
 
+## Who changed what
+
+On by default. `CARABDHEER_WATCH=false` turns it off.
+
+- `privilege`: a role or permission given or taken through spatie/laravel-permission. Sends the action, the role or permission name, the user changed, who did it and the ip. The package turns `permission.events_enabled` on. Apps without spatie send none.
+- `mass_action`: one request or job created, updated or deleted at least `watch.mass_threshold` (`CARABDHEER_MASS_THRESHOLD`, default 100) records of one model. Only Eloquent model events count: `Model::query()->delete()` and raw queries change rows without them. Leave models out with `watch.ignore_models`.
+
 ## Settings
 
 `config/carabdheer.php` (published by the installer):

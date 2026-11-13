@@ -18,6 +18,8 @@ use Zifala\Carabdheer\Security\AuthListeners;
 use Zifala\Carabdheer\Security\RequestWatcher;
 use Zifala\Carabdheer\Security\Rules;
 use Zifala\Carabdheer\Security\SecurityReporter;
+use Zifala\Carabdheer\Watch\MassActions;
+use Zifala\Carabdheer\Watch\PrivilegeListeners;
 
 class CarabdheerServiceProvider extends ServiceProvider
 {
@@ -35,6 +37,7 @@ class CarabdheerServiceProvider extends ServiceProvider
         $this->app->singleton(LastQuery::class);
         $this->app->singleton(Rules::class);
         $this->app->singleton(SecurityReporter::class);
+        $this->app->singleton(MassActions::class);
     }
 
     public function boot(): void
@@ -45,9 +48,12 @@ class CarabdheerServiceProvider extends ServiceProvider
             $this->commands([InstallCommand::class]);
         }
 
+        $this->app->make('events')->subscribe($this->app->make(MassActions::class));
         $this->app->make('events')->subscribe($this->app->make(Listeners::class));
         $this->app->make('events')->subscribe($this->app->make(AuthListeners::class));
+        $this->app->make('events')->subscribe($this->app->make(PrivilegeListeners::class));
         $this->app->terminating(function (): void {
+            $this->app->make(MassActions::class)->report();
             $this->app->make(SecurityReporter::class)->reportDropped();
             $this->app->make(Buffer::class)->flush();
         });

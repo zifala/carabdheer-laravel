@@ -22,6 +22,11 @@ return [
     'dependencies' => [
         'enabled' => (bool) env('CARABDHEER_DEPENDENCIES', true),
     ],
+    'watch' => [
+        'enabled' => (bool) env('CARABDHEER_WATCH', true),
+        'mass_threshold' => (int) env('CARABDHEER_MASS_THRESHOLD', 100),
+        'ignore_models' => [],
+    ],
     'probe' => [
         'enabled' => (bool) env('CARABDHEER_PROBE', true),
         'connections' => array_values(array_filter(explode(',', (string) env('CARABDHEER_PROBE_CONNECTIONS', '')))),
