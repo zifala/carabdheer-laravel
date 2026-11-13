@@ -71,7 +71,8 @@ test('carabdheer:install sends a test event and says it was heard', function () 
         ->expectsOutputToContain('Carabdheer heard the test event')
         ->assertSuccessful();
 
-    Http::assertSent(fn (Request $request) => str_contains($request['events'][0]['message'], 'carabdheer:install'));
+    Http::assertSent(fn (Request $request) => str_contains($request['events'][0]['message'] ?? '', 'carabdheer:install'));
+    expect(collect(sentEvents())->firstWhere('type', 'posture')['checks'])->not->toBeEmpty();
 });
 
 test('carabdheer:install says when the key is wrong', function () {

@@ -27,7 +27,7 @@ CARABDHEER_KEY=crb_your_app_key
 
 ### Config
 
-Only `key`, `url` and `release` read the environment. Change the others in `config/carabdheer.php`.
+`key`, `url`, `release` and the feature switches read the environment. Change the others in `config/carabdheer.php`.
 
 - `key`: `CARABDHEER_KEY`.
 - `url`: `CARABDHEER_URL`, default `https://carabdheer.com/api/v1/ingest`.
@@ -36,6 +36,10 @@ Only `key`, `url` and `release` read the environment. Change the others in `conf
 - `requests.sample_rate`: share of requests sent, `0` to `1`, default `0.1`. Responses with status 500 or above are always sent.
 - `slow_query_ms`: queries at or above this are sent, default `1000`.
 - `log_level`: lowest log level sent, default `warning`.
+- `security.enabled`: `CARABDHEER_SECURITY`, default on. Request watcher middleware and `auth` events. Report only, never blocks.
+- `security.ignore_paths`: `Request::is()` patterns the watcher skips, such as `webhooks/*`.
+- `posture.enabled` (`CARABDHEER_POSTURE`), `dependencies.enabled` (`CARABDHEER_DEPENDENCIES`), `probe.enabled` (`CARABDHEER_PROBE`): default on.
+- `probe.connections`: `CARABDHEER_PROBE_CONNECTIONS`, comma list, empty means the default connection. `probe.tables`: only these tables, empty means all.
 
 ### Deploys
 
@@ -49,7 +53,7 @@ APP_RELEASE="$(git rev-parse HEAD)" php artisan config:cache
 
 ### Scheduler
 
-Database stats are sent every 5 minutes by a scheduled callback named `carabdheer:database-stats`, for the default connection. The app's scheduler must run, through cron with `schedule:run` or through `schedule:work`.
+Scheduled callbacks: `carabdheer:database-stats` and `carabdheer:db-probe` every 5 minutes, `carabdheer:posture` and `carabdheer:dependencies` daily, `carabdheer:dependencies-changed` every 5 minutes (sends only when a lock file changed), `carabdheer:rules` hourly. The app's scheduler must run, through cron with `schedule:run` or through `schedule:work`.
 
 ### Reporting exceptions
 
@@ -64,6 +68,6 @@ Every exception that reaches Laravel's exception handler is sent at once, during
 
 ### Never sent
 
-Request bodies, query binding values, cookie values and session data.
+Request bodies, query binding values, cookie values and session data. Exception: a field that matches an attack rule sends up to 200 characters around the match, except fields named like password, token, secret, card, cvv or iban. Login identifiers go only as sha256.
 
 Mail events do send the subject and recipient address, and exception and request events send the user id.

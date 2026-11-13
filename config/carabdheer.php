@@ -12,4 +12,19 @@ return [
     ],
     'slow_query_ms' => 1000,
     'log_level' => 'warning',
+    'security' => [
+        'enabled' => (bool) env('CARABDHEER_SECURITY', true),
+        'ignore_paths' => [],
+    ],
+    'posture' => [
+        'enabled' => (bool) env('CARABDHEER_POSTURE', true),
+    ],
+    'dependencies' => [
+        'enabled' => (bool) env('CARABDHEER_DEPENDENCIES', true),
+    ],
+    'probe' => [
+        'enabled' => (bool) env('CARABDHEER_PROBE', true),
+        'connections' => array_values(array_filter(explode(',', (string) env('CARABDHEER_PROBE_CONNECTIONS', '')))),
+        'tables' => [],
+    ],
 ];

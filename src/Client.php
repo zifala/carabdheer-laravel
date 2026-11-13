@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Zifala\Carabdheer;
 
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Throwable;
 
 class Client
 {
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.1.0';
 
     public function __construct(
         private readonly ?string $key,
@@ -30,15 +33,36 @@ class Client
         }
 
         try {
-            return Http::withToken((string) $this->key)
-                ->withUserAgent('carabdheer-laravel/'.self::VERSION)
-                ->acceptJson()
-                ->timeout($this->timeout)
-                ->connectTimeout($this->timeout)
-                ->post($this->url, ['events' => array_slice($events, 0, 100)])
-                ->status();
+            return $this->http()->post($this->url, ['events' => array_slice($events, 0, 100)])->status();
         } catch (Throwable) {
             return null;
         }
+    }
+
+    public function rules(?string $etag): ?Response
+    {
+        if (! $this->enabled()) {
+            return null;
+        }
+
+        try {
+            return $this->http()->withHeaders(array_filter(['If-None-Match' => $etag]))->get($this->rulesUrl());
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    public function rulesUrl(): string
+    {
+        return Str::beforeLast(rtrim($this->url, '/'), '/ingest').'/rules';
+    }
+
+    private function http(): PendingRequest
+    {
+        return Http::withToken((string) $this->key)
+            ->withUserAgent('carabdheer-laravel/'.self::VERSION)
+            ->acceptJson()
+            ->timeout($this->timeout)
+            ->connectTimeout($this->timeout);
     }
 }

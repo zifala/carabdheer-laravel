@@ -1,6 +1,6 @@
 # zifala/carabdheer-laravel
 
-The Laravel package for [Carabdheer](https://carabdheer.com). It tells Carabdheer what your app is doing: exceptions, slow requests and queries, queued jobs, scheduled tasks, mail, logs, backups and database stats. Most events go in small batches after the response. Exceptions go at once. A send gives up after `timeout` seconds (2 by default) and never throws into your app.
+The Laravel package for [Carabdheer](https://carabdheer.com). It tells Carabdheer what your app is doing: exceptions, slow requests and queries, queued jobs, scheduled tasks, mail, logs, backups, database stats and freshness, attacks, logins, weak config and installed packages. Most events go in small batches after the response. Exceptions go at once. A send gives up after `timeout` seconds (2 by default) and never throws into your app.
 
 Laravel 12 or 13 · PHP 8.3+
 
@@ -42,8 +42,27 @@ Without a key (local, CI, tests) the package does nothing and sends nothing.
 | log            | Log lines at `warning` and above           | Level, message, and up to 20 context values (objects sent as their type name only). The line Laravel writes for an exception already sent is skipped. Keep secrets out of log context.                                         |
 | backup         | `spatie/laravel-backup` success or failure | Backup name and disk. Powers the "backup missed" alert.                                                                                                                                                                        |
 | database_stats | Every 5 minutes from your scheduler        | Engine, name, size, connections, max connections (mysql, mariadb, pgsql, sqlite).                                                                                                                                              |
+| db_probe       | Every 5 minutes from your scheduler        | Per connection: `select 1` latency (best of 3), last query time, each table's row estimate and newest `created_at` / `updated_at`. Skips `migrations`, `jobs`, `failed_jobs`, `cache*`, `sessions`, `telescope_*`, `pulse_*`. Stops after 5 s. |
+| security       | A request that looks like an attack        | See [Security](#security).                                                                                                                                                                                                     |
+| auth           | Login, failed login, lockout, password reset, logout | IP, user agent, user id, and a sha256 of the lower-cased email or username tried. Never the email or the password.                                                                                                   |
+| posture        | Daily, and once from `carabdheer:install`  | Pass / warn / fail for debug mode, env, app key, https, session cookie flags, CORS, open debug tools, `public/.env`, storage link, password length, trusted proxies, SMTP TLS.                                                 |
+| dependencies   | Daily, and within 5 minutes of a lock file change | Name and version from `composer.lock`, and from `pnpm-lock.yaml` or `package-lock.json`. Carabdheer checks them against security advisories.                                                                         |
 
-Request bodies, query bindings, cookies and session data are never sent.
+Request bodies, query bindings, cookie values and session data are never sent. The one exception: when a request field matches an attack rule, up to 200 characters around the match go with the security event, and never for fields named like password, token, secret, card, cvv or iban.
+
+## Security
+
+On by default. `CARABDHEER_SECURITY=false` turns off the request watcher and the auth events. It only reports. It never blocks, never changes a response, and never throws into your app.
+
+A middleware at the front of the global stack reads the query, the body (first 200 values), cookie names, the path, the user agent and uploaded files. It matches them against rules from Carabdheer (`GET /api/v1/rules`, cached 6 hours, last good set kept, built-in set when none). One event per attack category per request.
+
+- `signature`: sqli, xss, traversal, rce, lfi, scanner paths (`/.env`, `/wp-login.php`, `/.git/`…) and scanner user agents (sqlmap, nikto, nuclei…).
+- `upload`: a dangerous extension, a double extension like `shell.php.jpg`, PHP or a shebang at the start of the file, or a claimed type that does not match the content.
+- `unauthorized_write`: a guest POST / PUT / PATCH / DELETE answered 401, 403, 419 or 405.
+- `not_found` (404), `denied` (403), `throttled` (429).
+- `dropped`: over 300 security events in a minute in one worker, the rest are counted in one event.
+
+Skip paths with `security.ignore_paths`, for example `['webhooks/*']`.
 
 ## Settings
 
@@ -58,6 +77,15 @@ Request bodies, query bindings, cookies and session data are never sent.
 | `requests.sample_rate` | `0.1`                                                           | Share of requests to send, `0` to `1`.                                            |
 | `slow_query_ms`        | `1000`                                                          | Queries slower than this are sent.                                                |
 | `log_level`            | `warning`                                                       | Lowest log level sent.                                                            |
+| `security.enabled`     | `env('CARABDHEER_SECURITY', true)`                              | Request watcher and auth events.                                                  |
+| `security.ignore_paths` | `[]`                                                           | Paths the watcher skips, `Request::is()` patterns.                                |
+| `posture.enabled`      | `env('CARABDHEER_POSTURE', true)`                               | Daily config check.                                                               |
+| `dependencies.enabled` | `env('CARABDHEER_DEPENDENCIES', true)`                          | Package list from lock files.                                                     |
+| `probe.enabled`        | `env('CARABDHEER_PROBE', true)`                                 | Database probe every 5 minutes.                                                   |
+| `probe.connections`    | `env('CARABDHEER_PROBE_CONNECTIONS')`, comma list               | Connections to probe. Empty means the default connection.                         |
+| `probe.tables`         | `[]`                                                            | Only these tables. Empty means all, minus the skip list.                          |
+
+A config file published before 1.1 has none of the new keys. They are all on by default; publish again (`--force`) to change them.
 
 ## Linking containers to the app
 
@@ -68,9 +96,9 @@ labels:
     carabdheer.app: shop
 ```
 
-## Database stats need the scheduler
+## Checks need the scheduler
 
-Database stats are sent by a scheduled callback every 5 minutes, so the app's scheduler must run (`php artisan schedule:work`, or cron with `schedule:run`).
+Database stats, db probes, posture, dependencies and the rules refresh run from scheduled callbacks (`carabdheer:database-stats`, `carabdheer:db-probe`, `carabdheer:posture`, `carabdheer:dependencies`, `carabdheer:dependencies-changed`, `carabdheer:rules`), so the app's scheduler must run (`php artisan schedule:work`, or cron with `schedule:run`).
 
 ## Testing it
 

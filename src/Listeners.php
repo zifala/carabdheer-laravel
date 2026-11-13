@@ -20,7 +20,7 @@ class Listeners
 {
     private const LEVELS = [LogLevel::DEBUG, LogLevel::INFO, LogLevel::NOTICE, LogLevel::WARNING, LogLevel::ERROR, LogLevel::CRITICAL, LogLevel::ALERT, LogLevel::EMERGENCY];
 
-    public function __construct(private readonly Buffer $buffer, private readonly EventShapes $shapes, private readonly ExceptionReporter $reporter) {}
+    public function __construct(private readonly Buffer $buffer, private readonly EventShapes $shapes, private readonly ExceptionReporter $reporter, private readonly LastQuery $lastQuery) {}
 
     public function subscribe(Dispatcher $events): void
     {
@@ -51,6 +51,8 @@ class Listeners
 
     private function query(QueryExecuted $event): void
     {
+        $this->lastQuery->stamp($event->connectionName);
+
         if ($event->time >= (int) config('carabdheer.slow_query_ms')) {
             $this->buffer->push($this->shapes->query($event));
         }

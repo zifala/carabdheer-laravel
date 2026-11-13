@@ -4,13 +4,20 @@ declare(strict_types=1);
 
 namespace Zifala\Carabdheer;
 
+use Closure;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Exceptions\Handler;
+use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Support\ServiceProvider;
 use Throwable;
 use Zifala\Carabdheer\Console\InstallCommand;
+use Zifala\Carabdheer\Security\AuthListeners;
+use Zifala\Carabdheer\Security\RequestWatcher;
+use Zifala\Carabdheer\Security\Rules;
+use Zifala\Carabdheer\Security\SecurityReporter;
 
 class CarabdheerServiceProvider extends ServiceProvider
 {
@@ -25,6 +32,9 @@ class CarabdheerServiceProvider extends ServiceProvider
         ));
         $this->app->singleton(ExceptionReporter::class);
         $this->app->singleton(Buffer::class);
+        $this->app->singleton(LastQuery::class);
+        $this->app->singleton(Rules::class);
+        $this->app->singleton(SecurityReporter::class);
     }
 
     public function boot(): void
@@ -36,17 +46,25 @@ class CarabdheerServiceProvider extends ServiceProvider
         }
 
         $this->app->make('events')->subscribe($this->app->make(Listeners::class));
-        $this->app->terminating(fn () => $this->app->make(Buffer::class)->flush());
+        $this->app->make('events')->subscribe($this->app->make(AuthListeners::class));
+        $this->app->terminating(function (): void {
+            $this->app->make(SecurityReporter::class)->reportDropped();
+            $this->app->make(Buffer::class)->flush();
+        });
+
+        $kernel = $this->app->bound(HttpKernel::class) ? $this->app->make(HttpKernel::class) : null;
+
+        if ($kernel instanceof Kernel) {
+            $kernel->prependMiddleware(RequestWatcher::class);
+        }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
-            $schedule->call(function (): void {
-                $stats = $this->app->make(DatabaseStats::class)->read();
-
-                if ($stats !== null) {
-                    $this->app->make(Buffer::class)->push($stats);
-                    $this->app->make(Buffer::class)->flush();
-                }
-            })->everyFiveMinutes()->name('carabdheer:database-stats');
+            $schedule->call(fn () => $this->send(null, fn (): array => [$this->app->make(DatabaseStats::class)->read()]))->everyFiveMinutes()->name('carabdheer:database-stats');
+            $schedule->call(fn () => $this->send('probe', fn (): array => $this->app->make(DatabaseProbe::class)->events()))->everyFiveMinutes()->name('carabdheer:db-probe');
+            $schedule->call(fn () => $this->send('posture', fn (): array => [$this->app->make(Posture::class)->event()]))->daily()->name('carabdheer:posture');
+            $schedule->call(fn () => $this->send('dependencies', fn (): array => $this->app->make(Dependencies::class)->events()))->daily()->name('carabdheer:dependencies');
+            $schedule->call(fn () => $this->send('dependencies', fn (): array => $this->app->make(Dependencies::class)->events(onlyWhenChanged: true)))->everyFiveMinutes()->name('carabdheer:dependencies-changed');
+            $schedule->call(fn () => $this->enabled('security') ? $this->app->make(Rules::class)->signatures() : null)->hourly()->name('carabdheer:rules');
         });
 
         $handler = $this->app->make(ExceptionHandler::class);
@@ -56,5 +74,26 @@ class CarabdheerServiceProvider extends ServiceProvider
                 $this->app->make(ExceptionReporter::class)->report($exception);
             });
         }
+    }
+
+    /** @param  Closure(): list<array<string, mixed>|null>  $events */
+    private function send(?string $feature, Closure $events): void
+    {
+        if (! $this->enabled($feature)) {
+            return;
+        }
+
+        $buffer = $this->app->make(Buffer::class);
+
+        foreach (array_filter($events()) as $event) {
+            $buffer->push($event);
+        }
+
+        $buffer->flush();
+    }
+
+    private function enabled(?string $feature): bool
+    {
+        return $this->app->make(Client::class)->enabled() && ($feature === null || config("carabdheer.{$feature}.enabled", true));
     }
 }

@@ -5,7 +5,6 @@ declare(strict_types=1);
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
-use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -13,16 +12,6 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Zifala\Carabdheer\Buffer;
 use Zifala\Carabdheer\DatabaseStats;
-
-function sentEvents(): array
-{
-    $events = [];
-    Http::recorded(function (Request $request) use (&$events) {
-        $events = [...$events, ...$request['events']];
-    });
-
-    return $events;
-}
 
 beforeEach(fn () => Http::fake(['carabdheer.test/*' => Http::response(['accepted' => 1], 202)]));
 
