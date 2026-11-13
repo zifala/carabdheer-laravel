@@ -16,12 +16,21 @@ final class RequestWatcher
 
     private const GUEST_WRITE_STATUSES = [401, 403, 419, 405];
 
-    public function __construct(private readonly Client $client, private readonly Inspector $inspector, private readonly SecurityReporter $reporter) {}
+    public function __construct(private readonly Client $client, private readonly Inspector $inspector, private readonly SecurityReporter $reporter, private readonly Rules $rules) {}
 
     public function handle(Request $request, Closure $next): mixed
     {
         $watching = $this->safely(fn (): bool => $this->watching($request)) === true;
         $hits = $watching ? $this->safely(fn (): array => $this->inspector->inspect($request)) ?? [] : [];
+        $stop = $watching ? $this->safely(fn (): ?array => $this->blocking($hits)) : null;
+
+        if (is_array($stop)) {
+            $response = Blocked::response($request);
+            $this->safely(fn () => $this->report($request, $response, [[...$stop, 'kind' => 'blocked']], false));
+
+            return $response;
+        }
+
         $response = $next($request);
 
         if ($watching) {
@@ -29,6 +38,25 @@ final class RequestWatcher
         }
 
         return $response;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $hits
+     * @return array<string, mixed>|null
+     */
+    private function blocking(array $hits): ?array
+    {
+        if ($this->rules->block()['mode'] === 'off') {
+            return null;
+        }
+
+        foreach ($hits as $hit) {
+            if (($hit['severity'] ?? null) === 'high' && in_array($hit['kind'] ?? null, ['signature', 'upload'], true)) {
+                return $hit;
+            }
+        }
+
+        return null;
     }
 
     private function watching(Request $request): bool
@@ -39,7 +67,7 @@ final class RequestWatcher
     }
 
     /** @param  list<array<string, mixed>>  $hits */
-    private function report(Request $request, mixed $response, array $hits): void
+    private function report(Request $request, mixed $response, array $hits, bool $afterResponse = true): void
     {
         $status = $response instanceof Response ? $response->getStatusCode() : null;
         $user = $this->safely(fn (): mixed => $request->user());
@@ -52,7 +80,7 @@ final class RequestWatcher
             'user' => is_object($user) && method_exists($user, 'getAuthIdentifier') ? ['id' => (string) $user->getAuthIdentifier()] : null,
         ];
 
-        $after = $status !== null ? $this->afterResponse($request->method(), $status, $user === null) : null;
+        $after = $afterResponse && $status !== null ? $this->afterResponse($request->method(), $status, $user === null) : null;
 
         foreach ($after !== null ? [...$hits, $after] : $hits as $hit) {
             $this->reporter->report([...$base, ...$hit]);

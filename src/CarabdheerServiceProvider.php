@@ -15,6 +15,7 @@ use Illuminate\Support\ServiceProvider;
 use Throwable;
 use Zifala\Carabdheer\Console\InstallCommand;
 use Zifala\Carabdheer\Security\AuthListeners;
+use Zifala\Carabdheer\Security\IpBlock;
 use Zifala\Carabdheer\Security\RequestWatcher;
 use Zifala\Carabdheer\Security\Rules;
 use Zifala\Carabdheer\Security\SecurityReporter;
@@ -62,6 +63,8 @@ class CarabdheerServiceProvider extends ServiceProvider
 
         if ($kernel instanceof Kernel) {
             $kernel->prependMiddleware(RequestWatcher::class);
+            $kernel->appendMiddlewareToGroup('web', IpBlock::class);
+            $kernel->appendMiddlewareToGroup('api', IpBlock::class);
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {

@@ -64,6 +64,15 @@ A middleware at the front of the global stack reads the query, the body (first 2
 
 Skip paths with `security.ignore_paths`, for example `['webhooks/*']`.
 
+### Blocking (opt-in)
+
+Off by default: the package only reports. An owner turns it on per app in Carabdheer (app → blocking), with a reason. The package reads the mode with the rules.
+
+- `attacks`: a high signature or a dangerous upload gets `403 Request blocked.` (JSON `{"message": …}` for JSON requests).
+- `attacks_and_ips`: also guests coming from ips Carabdheer lists for this app (score 80+ or on FireHOL / Spamhaus). Checked in the `web` and `api` middleware groups, so signed-in users pass.
+- Every block is sent as a `security` event with kind `blocked`.
+- Fails open: if the rules cannot be fetched, nothing is blocked. Paths in `security.ignore_paths` are never blocked.
+
 ## Who changed what
 
 On by default. `CARABDHEER_WATCH=false` turns it off.

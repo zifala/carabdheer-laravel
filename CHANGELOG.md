@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.3.0 - 2026-11-13
+
+### Added
+
+- Opt-in blocking, set per app in Carabdheer (app → blocking). `attacks`: high signatures and dangerous uploads get `403 Request blocked.` `attacks_and_ips`: also guests from ips Carabdheer lists for the app (web and api groups; signed-in users pass). Each block is a `security` event with kind `blocked`.
+- Fails open: when Carabdheer cannot be reached, nothing is blocked.
+
 ## v1.2.0 - 2026-11-13
 
 ### Added

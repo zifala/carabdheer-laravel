@@ -25,18 +25,35 @@ final class Rules
 
     private int $expiresAt = 0;
 
+    /** @var array{mode: string, ips: list<string>} */
+    private array $block = BlockList::OFF;
+
     public function __construct(private readonly Client $client) {}
 
     /** @return list<array<string, string>> */
     public function signatures(): array
     {
+        $this->load();
+
+        return $this->signatures !== null && $this->signatures !== [] ? $this->signatures : $this->builtIn();
+    }
+
+    /** @return array{mode: string, ips: list<string>} */
+    public function block(): array
+    {
+        $this->load();
+
+        return $this->block;
+    }
+
+    private function load(): void
+    {
         if ($this->signatures === null || $this->expiresAt <= time()) {
             $cached = $this->cached();
-            $this->signatures = $cached['signatures'] !== [] ? $cached['signatures'] : $this->builtIn();
+            $this->signatures = $cached['signatures'];
+            $this->block = BlockList::from($cached['block'] ?? null);
             $this->expiresAt = $cached['expires_at'];
         }
-
-        return $this->signatures;
     }
 
     /** @return list<array<string, string>> */
@@ -50,12 +67,12 @@ final class Rules
         return "\x01".str_replace("\x01", '', $pattern)."\x01i";
     }
 
-    /** @return array{etag: ?string, signatures: list<array<string, string>>, expires_at: int} */
+    /** @return array{etag: ?string, signatures: list<array<string, string>>, block?: mixed, expires_at: int} */
     private function cached(): array
     {
         try {
             $cached = Cache::get(self::CACHE_KEY);
-            /** @var array{etag: ?string, signatures: list<array<string, string>>, expires_at: int}|null $previous */
+            /** @var array{etag: ?string, signatures: list<array<string, string>>, block?: mixed, expires_at: int}|null $previous */
             $previous = is_array($cached) && isset($cached['signatures'], $cached['expires_at']) ? $cached : null;
 
             if ($previous !== null && $previous['expires_at'] > time()) {
@@ -67,13 +84,13 @@ final class Rules
 
             return $fresh;
         } catch (Throwable) {
-            return ['etag' => null, 'signatures' => [], 'expires_at' => time() + self::RETRY_SECONDS];
+            return ['etag' => null, 'signatures' => [], 'block' => BlockList::OFF, 'expires_at' => time() + self::RETRY_SECONDS];
         }
     }
 
     /**
-     * @param  array{etag: ?string, signatures: list<array<string, string>>, expires_at: int}|null  $previous
-     * @return array{etag: ?string, signatures: list<array<string, string>>, expires_at: int}
+     * @param  array{etag: ?string, signatures: list<array<string, string>>, block?: mixed, expires_at: int}|null  $previous
+     * @return array{etag: ?string, signatures: list<array<string, string>>, block?: mixed, expires_at: int}
      */
     private function fetch(?array $previous): array
     {
@@ -86,10 +103,10 @@ final class Rules
         $signatures = $response?->successful() ? $this->valid($response->json('signatures')) : [];
 
         if ($response !== null && $signatures !== []) {
-            return ['etag' => $response->header('ETag') ?: null, 'signatures' => $signatures, 'expires_at' => time() + self::FRESH_SECONDS];
+            return ['etag' => $response->header('ETag') ?: null, 'signatures' => $signatures, 'block' => BlockList::from($response->json('block')), 'expires_at' => time() + self::FRESH_SECONDS];
         }
 
-        return ['etag' => $previous['etag'] ?? null, 'signatures' => $previous['signatures'] ?? [], 'expires_at' => time() + self::RETRY_SECONDS];
+        return ['etag' => null, 'signatures' => $previous['signatures'] ?? [], 'block' => BlockList::OFF, 'expires_at' => time() + self::RETRY_SECONDS];
     }
 
     /** @return list<array<string, string>> */
